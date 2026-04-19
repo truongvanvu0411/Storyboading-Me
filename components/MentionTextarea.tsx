@@ -1,173 +1,160 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Scene } from '../types';
 
 interface MentionTextareaProps {
-    value: string;
-    onChange: (value: string) => void;
-    scenes: Scene[];
-    placeholder?: string;
-    rows?: number;
-    className?: string;
+  value: string;
+  onChange: (value: string) => void;
+  scenes: Scene[];
+  placeholder?: string;
+  rows?: number;
+  className?: string;
 }
 
 const MentionTextarea: React.FC<MentionTextareaProps> = ({ value, onChange, scenes, placeholder, rows = 3, className }) => {
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const backdropRef = useRef<HTMLDivElement>(null);
-    const [showSuggestions, setShowSuggestions] = useState(false);
-    const [suggestionQuery, setSuggestionQuery] = useState('');
-    const [cursorPosition, setCursorPosition] = useState(0);
-    const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestionQuery, setSuggestionQuery] = useState('');
+  const [cursorPosition, setCursorPosition] = useState(0);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
 
-    // Sync scroll
-    const handleScroll = () => {
-        if (textareaRef.current && backdropRef.current) {
-            backdropRef.current.scrollTop = textareaRef.current.scrollTop;
-        }
-    };
+  useEffect(() => {
+    setSuggestionIndex(0);
+  }, [suggestionQuery]);
 
-    // Handle input changes
-    const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-        const newValue = e.target.value;
-        onChange(newValue);
-        checkTrigger(newValue, e.target.selectionStart);
-    };
+  const handleScroll = () => {
+    if (textareaRef.current && backdropRef.current) {
+      backdropRef.current.scrollTop = textareaRef.current.scrollTop;
+    }
+  };
 
-    // Check if we should show suggestions
-    const checkTrigger = (text: string, cursorPos: number) => {
-        const textBeforeCursor = text.slice(0, cursorPos);
-        // Match last @...
-        const match = textBeforeCursor.match(/@([a-zA-Z0-9\s]*)$/);
-        
-        if (match) {
-            const query = match[1];
-            // Only show if query looks like it could be a scene reference
-            // e.g. empty, "S", "Scene", "1", "Scene 1"
-            if (query.length < 20 && !query.includes('\n')) {
-                setSuggestionQuery(query);
-                setShowSuggestions(true);
-                setCursorPosition(cursorPos);
-                return;
-            }
-        }
-        setShowSuggestions(false);
-    };
+  const checkTrigger = (text: string, cursorPos: number) => {
+    const textBeforeCursor = text.slice(0, cursorPos);
+    const match = textBeforeCursor.match(/@([a-zA-Z0-9\s]*)$/);
 
-    // Filter scenes
-    const filteredScenes = scenes.filter(scene => {
-        const sceneNum = scenes.indexOf(scene) + 1;
-        const searchStr = `Scene ${sceneNum}`.toLowerCase();
-        const queryLower = suggestionQuery.toLowerCase();
-        return searchStr.includes(queryLower) || sceneNum.toString().includes(queryLower);
+    if (match && match[1].length < 20 && !match[1].includes('\n')) {
+      setSuggestionQuery(match[1]);
+      setShowSuggestions(true);
+      setCursorPosition(cursorPos);
+      return;
+    }
+
+    setShowSuggestions(false);
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const newValue = e.target.value;
+    onChange(newValue);
+    checkTrigger(newValue, e.target.selectionStart);
+  };
+
+  const filteredScenes = scenes.filter((scene) => {
+    const sceneNum = scenes.indexOf(scene) + 1;
+    const searchStr = `scene ${sceneNum}`.toLowerCase();
+    const queryLower = suggestionQuery.toLowerCase();
+    return searchStr.includes(queryLower) || sceneNum.toString().includes(queryLower);
+  });
+
+  const handleSelectScene = (scene: Scene) => {
+    const sceneNum = scenes.indexOf(scene) + 1;
+    const textBeforeAt = value.slice(0, cursorPosition - suggestionQuery.length - 1);
+    const textAfterCursor = value.slice(cursorPosition);
+    const newValue = `${textBeforeAt}@Scene ${sceneNum} ${textAfterCursor}`;
+
+    onChange(newValue);
+    setShowSuggestions(false);
+
+    window.setTimeout(() => {
+      if (!textareaRef.current) {
+        return;
+      }
+
+      textareaRef.current.focus();
+      const newCursorPos = textBeforeAt.length + `@Scene ${sceneNum} `.length;
+      textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
+    }, 0);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!showSuggestions || filteredScenes.length === 0) {
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSuggestionIndex((prev) => (prev + 1) % filteredScenes.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSuggestionIndex((prev) => (prev - 1 + filteredScenes.length) % filteredScenes.length);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      handleSelectScene(filteredScenes[suggestionIndex]);
+    } else if (e.key === 'Escape') {
+      setShowSuggestions(false);
+    }
+  };
+
+  const renderHighlights = () => {
+    const parts = value.split(/(@(?:Scene\s*)?\d+)/g);
+    return parts.map((part, i) => {
+      if (part.match(/^@(?:Scene\s*)?\d+$/)) {
+        return (
+          <span key={i} className="bg-[var(--accent-soft)] px-1 font-semibold text-[var(--accent)]">
+            {part}
+          </span>
+        );
+      }
+
+      return <span key={i}>{part}</span>;
     });
+  };
 
-    const handleSelectScene = (scene: Scene) => {
-        const sceneNum = scenes.indexOf(scene) + 1;
-        const textBeforeAt = value.slice(0, cursorPosition - suggestionQuery.length - 1);
-        const textAfterCursor = value.slice(cursorPosition);
-        const newValue = `${textBeforeAt}@Scene ${sceneNum} ${textAfterCursor}`;
-        
-        onChange(newValue);
-        setShowSuggestions(false);
-        
-        // Restore focus and cursor
-        setTimeout(() => {
-            if (textareaRef.current) {
-                textareaRef.current.focus();
-                const newCursorPos = textBeforeAt.length + `@Scene ${sceneNum} `.length;
-                textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
-            }
-        }, 0);
-    };
-
-    // Handle keys for navigation
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (showSuggestions && filteredScenes.length > 0) {
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setSuggestionIndex(prev => (prev + 1) % filteredScenes.length);
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setSuggestionIndex(prev => (prev - 1 + filteredScenes.length) % filteredScenes.length);
-            } else if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault();
-                handleSelectScene(filteredScenes[suggestionIndex]);
-            } else if (e.key === 'Escape') {
-                setShowSuggestions(false);
-            }
-        }
-    };
-
-    // Highlight logic
-    const renderHighlights = () => {
-        // Split by @Scene N or @N
-        // Regex: /(@(?:Scene\s*)?\d+)/g
-        const parts = value.split(/(@(?:Scene\s*)?\d+)/g);
-        return parts.map((part, i) => {
-            if (part.match(/^@(?:Scene\s*)?\d+$/)) {
-                // Check if valid scene? Optional, but good for color
-                return <span key={i} className="text-blue-500 font-semibold bg-blue-500/10 rounded px-0.5 mx-[-2px]">{part}</span>;
-            }
-            return <span key={i}>{part}</span>;
-        });
-    };
-
-    return (
-        <div className={`relative ${className || ''}`}>
-            <div className="relative w-full h-full">
-                {/* Backdrop for highlighting */}
-                <div 
-                    ref={backdropRef}
-                    className="absolute inset-0 p-2 text-sm font-sans whitespace-pre-wrap break-words pointer-events-none overflow-hidden"
-                    style={{ 
-                        color: 'var(--text-dark)', // Base color
-                        lineHeight: '1.5', // Must match textarea
-                    }}
-                >
-                    {renderHighlights()}
-                    {/* Add a space at the end to prevent layout jump if last char is newline */}
-                    {value.endsWith('\n') && <br />}
-                </div>
-
-                {/* Actual Textarea */}
-                <textarea
-                    ref={textareaRef}
-                    value={value}
-                    onChange={handleChange}
-                    onScroll={handleScroll}
-                    onKeyDown={handleKeyDown}
-                    onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                    rows={rows}
-                    placeholder={placeholder}
-                    className="relative w-full p-2 text-sm font-sans bg-transparent rounded-md resize-y input-soft shadow-soft-in focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50"
-                    style={{
-                        color: 'transparent',
-                        caretColor: 'var(--text-dark)',
-                        lineHeight: '1.5', // Must match backdrop
-                    }}
-                />
-            </div>
-
-            {/* Suggestions Dropdown */}
-            {showSuggestions && filteredScenes.length > 0 && (
-                <div className="absolute z-50 w-64 mt-1 bg-[var(--bg-medium)] border border-[var(--bg-light)] rounded-lg shadow-lg max-h-48 overflow-y-auto left-0">
-                    {filteredScenes.map((scene, index) => {
-                         const sceneNum = scenes.indexOf(scene) + 1;
-                         return (
-                            <div
-                                key={scene.id}
-                                className={`p-2 text-sm cursor-pointer hover:bg-[var(--primary)]/10 ${index === suggestionIndex ? 'bg-[var(--primary)]/20' : ''}`}
-                                onClick={() => handleSelectScene(scene)}
-                                onMouseDown={(e) => e.preventDefault()} // Prevent blur
-                            >
-                                <div className="font-semibold text-[var(--text-light)]">Scene {sceneNum}</div>
-                                <div className="text-xs text-[var(--text-dark)] truncate">{scene.description.slice(0, 50)}...</div>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
+  return (
+    <div className={`relative ${className || ''}`}>
+      <div className="relative">
+        <div
+          ref={backdropRef}
+          className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words border border-[var(--border)] bg-[var(--surface-alt)] p-4 font-mono text-[12px] leading-6 text-slate-700"
+        >
+          {renderHighlights()}
+          {value.endsWith('\n') && <br />}
         </div>
-    );
+
+        <textarea
+          ref={textareaRef}
+          value={value}
+          onChange={handleChange}
+          onScroll={handleScroll}
+          onKeyDown={handleKeyDown}
+          onBlur={() => window.setTimeout(() => setShowSuggestions(false), 150)}
+          rows={rows}
+          placeholder={placeholder || 'Use @ to reference another scene for continuity.'}
+          className="relative w-full resize-y border border-[var(--border)] bg-transparent p-4 font-mono text-[12px] leading-6 text-transparent caret-[var(--text)] outline-none transition-colors focus:border-[var(--accent)] focus:ring-0"
+        />
+      </div>
+
+      {showSuggestions && filteredScenes.length > 0 && (
+        <div className="absolute left-0 z-50 mt-1 w-72 border border-[var(--border)] bg-[var(--surface)] shadow-lg">
+          {filteredScenes.map((scene, index) => {
+            const sceneNum = scenes.indexOf(scene) + 1;
+            const active = index === suggestionIndex;
+            return (
+              <button
+                key={scene.id}
+                type="button"
+                className={`block w-full border-b border-[var(--border)] px-4 py-3 text-left last:border-b-0 ${active ? 'bg-[var(--accent-soft)]' : 'bg-white hover:bg-[var(--surface-alt)]'}`}
+                onClick={() => handleSelectScene(scene)}
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                <div className="font-mono text-[11px] font-bold uppercase tracking-tight text-[var(--text)]">Scene {sceneNum}</div>
+                <div className="mt-1 truncate text-sm text-slate-500">{scene.description || 'Untitled scene reference'}</div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default MentionTextarea;

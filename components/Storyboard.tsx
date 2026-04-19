@@ -1,33 +1,31 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  DndContext, 
+  DndContext,
   closestCenter,
   KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
-  DragEndEvent
+  DragEndEvent,
 } from '@dnd-kit/core';
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  rectSortingStrategy,
-  useSortable
-} from '@dnd-kit/sortable';
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Scene } from '../types';
+import { Scene, StoryboardProject } from '../types';
+import FloatingPanel from './FloatingPanel';
 import SceneCard from './SceneCard';
+import StoryboardPreview from './StoryboardPreview';
 import ThemeSwitcher from './ThemeSwitcher';
 
 interface StoryboardProps {
-  scenes: Scene[];
-  setScenes: React.Dispatch<React.SetStateAction<Scene[]>>;
+  project: StoryboardProject;
+  onUpdateScene: (id: string, field: keyof Scene, value: string) => void;
+  onDeleteScene: (id: string) => void;
+  onAddScene: () => void;
+  onReorderScenes: (scenes: Scene[]) => void;
   onGenerateImage: (id: string) => void;
   onReset: () => void;
   onExport: () => void;
-  styleReferenceImage: string | null;
-  characterReferenceImage: string | null;
+  onRecomputeContinuity: () => void;
   onSetStyleReference: (imageUrl: string) => void;
   onSetCharacterReference: (imageUrl: string) => void;
   onPasteStyleReference: (base64Image: string) => void;
@@ -36,144 +34,189 @@ interface StoryboardProps {
   onThemeColorChange: (color: string) => void;
 }
 
-const ReferenceUploader: React.FC<{ 
-    onPaste: (base64: string) => void, 
-    title: string, 
-    subtitle: string, 
-    icon?: React.ReactNode 
+const ReferenceUploader: React.FC<{
+  onPaste: (base64: string) => void;
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
 }> = ({ onPaste, title, subtitle, icon }) => {
-    const [isPasting, setIsPasting] = useState(false);
-    const [error, setError] = useState('');
-  
-    const handlePaste = async (event: React.ClipboardEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      setError('');
-      setIsPasting(true);
-  
-      const items = event.clipboardData.items;
-      let imageFile: File | null = null;
-  
-      for (const index in items) {
-        const item = items[index];
-        if (item.kind === 'file' && item.type.startsWith('image/')) {
-          imageFile = item.getAsFile();
-          break;
-        }
+  const [isPasting, setIsPasting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handlePaste = async (event: React.ClipboardEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setError('');
+    setIsPasting(true);
+
+    const items = event.clipboardData.items;
+    let imageFile: File | null = null;
+
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        imageFile = item.getAsFile();
+        break;
       }
-  
-      if (imageFile) {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          onPaste(reader.result as string);
-          setIsPasting(false);
-        };
-        reader.onerror = () => {
-          setError('Could not read the pasted image.');
-          setIsPasting(false);
-        };
-        reader.readAsDataURL(imageFile);
-      } else {
-        setError('No image found on clipboard. Please copy an image first.');
-        setIsPasting(false);
-        setTimeout(() => setError(''), 3000);
-      }
+    }
+
+    if (!imageFile) {
+      setError('No image found on clipboard. Copy an image first, then paste here.');
+      setIsPasting(false);
+      window.setTimeout(() => setError(''), 3000);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      onPaste(reader.result as string);
+      setIsPasting(false);
     };
-  
-    return (
+    reader.onerror = () => {
+      setError('Could not read the pasted image.');
+      setIsPasting(false);
+    };
+    reader.readAsDataURL(imageFile);
+  };
+
+  return (
+    <div className="lab-panel p-5">
+      <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-2">
+        <div className="lab-label">{title}</div>
+        <span className="font-mono text-[9px] uppercase tracking-tight text-slate-400">Paste Buffer</span>
+      </div>
       <div
         onPaste={handlePaste}
         tabIndex={0}
-        className="h-full p-6 bg-[var(--bg-dark)] border-2 border-dashed border-[var(--bg-light)] rounded-xl text-center cursor-pointer hover:border-[var(--primary)] hover:bg-[var(--bg-medium)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2 focus:ring-offset-[var(--bg-dark)] transition-all flex flex-col items-center justify-center"
+        className="flex min-h-[220px] cursor-pointer flex-col items-center justify-center border border-dashed border-[var(--border)] bg-[var(--surface-alt)] px-6 py-10 text-center transition-colors hover:border-[var(--accent)] hover:bg-white focus:border-[var(--accent)] focus:outline-none"
         aria-label={`Paste area for ${title}`}
       >
-        {icon || (
-             <svg className="mx-auto h-12 w-12 text-[var(--text-dark)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-        )}
-        <h3 className="mt-2 text-sm font-medium text-white">{title}</h3>
-        <p className="mt-1 text-xs text-[var(--text-dark)]">{subtitle}</p>
-        <p className="mt-1 text-[10px] text-[var(--text-dark)] opacity-70">(Click & Paste Ctrl+V)</p>
-        {isPasting && <p className="mt-2 text-xs text-[var(--primary)]">Processing image...</p>}
-        {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+        <div className="mb-4 text-[var(--accent)]">{icon}</div>
+        <h3 className="font-mono text-[11px] font-bold uppercase tracking-tight text-[var(--text)]">{title}</h3>
+        <p className="mt-3 max-w-sm text-sm leading-6 text-slate-500">{subtitle}</p>
+        <p className="mt-4 font-mono text-[10px] uppercase tracking-tight text-slate-400">Click and paste with Ctrl+V</p>
+        {isPasting && <p className="mt-4 font-mono text-[10px] uppercase tracking-tight text-[var(--accent)]">Processing Clipboard</p>}
+        {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
       </div>
-    );
+    </div>
+  );
 };
 
 const ActiveReferenceCard: React.FC<{
-    image: string,
-    title: string,
-    onClear: () => void
+  image: string;
+  title: string;
+  onClear: () => void;
 }> = ({ image, title, onClear }) => (
-    <div className="h-full p-4 bg-[var(--bg-medium)] rounded-xl shadow-soft-out flex items-center gap-4">
-        <img src={image} alt={title} className="w-24 h-auto aspect-video object-cover rounded-lg shadow-soft-out" />
-        <div className="flex-grow min-w-0">
-            <h3 className="font-semibold text-lg text-white truncate">{title}</h3>
-            <p className="text-sm text-[var(--text-dark)] line-clamp-2">Reference active.</p>
-        </div>
-        <button
-            onClick={onClear}
-            className="flex-shrink-0 p-2 text-[var(--text-dark)] bg-[var(--bg-dark)] hover:text-red-400 hover:bg-[var(--bg-light)] rounded-full shadow-soft-in transition-colors"
-            aria-label={`Clear ${title}`}
-            title={`Clear ${title}`}
-        >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-        </button>
+  <div className="lab-panel p-5">
+    <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-2">
+      <div className="lab-label">{title}</div>
+      <span className="font-mono text-[9px] uppercase tracking-tight text-slate-400">Active Asset</span>
     </div>
+    <div className="flex flex-col gap-4 lg:flex-row">
+      <img src={image} alt={title} className="aspect-video w-full border border-[var(--border)] object-cover lg:w-48" />
+      <div className="flex flex-1 flex-col justify-between gap-4">
+        <div>
+          <div className="font-mono text-[11px] font-bold uppercase tracking-tight text-[var(--text)]">{title}</div>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            This reference is now part of the image generation context. Clear it whenever you want to switch visual direction.
+          </p>
+        </div>
+        <button type="button" onClick={onClear} className="lab-button w-full sm:w-auto">
+          Clear Reference
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+const ToolbarActionButton: React.FC<{
+  label: string;
+  icon: React.ReactNode;
+  collapsed: boolean;
+  onClick: () => void;
+  danger?: boolean;
+}> = ({ label, icon, collapsed, onClick, danger = false }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`group mx-auto flex h-11 items-center overflow-hidden border px-3 transition-all duration-300 ${
+      danger ?
+        'border-red-200 bg-white text-red-600 hover:bg-red-50'
+      : 'border-[var(--border)] bg-white text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-alt)]'
+    } ${collapsed ? 'w-11 justify-center gap-0 px-0' : 'w-[190px] justify-start gap-3'}`}
+    aria-label={label}
+    title={label}
+  >
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center">{icon}</span>
+    <span
+      className={`overflow-hidden whitespace-nowrap font-mono text-[10px] font-bold uppercase tracking-tight transition-all duration-300 ${
+        collapsed ? 'max-w-0 opacity-0' : 'max-w-[160px] opacity-100'
+      }`}
+    >
+      {label}
+    </span>
+  </button>
 );
 
 interface SortableSceneCardProps {
   scene: Scene;
   index: number;
+  project: StoryboardProject;
   onUpdate: (id: string, field: keyof Scene, value: string) => void;
   onGenerateImage: (id: string) => void;
   onDelete: (id: string) => void;
-  styleReferenceImage: string | null;
-  characterReferenceImage: string | null;
   onSetStyleReference: (imageUrl: string) => void;
   onSetCharacterReference: (imageUrl: string) => void;
-  allScenes: Scene[];
 }
 
-const SortableSceneCard: React.FC<SortableSceneCardProps> = ({ scene, index, ...props }) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging
-  } = useSortable({ id: scene.id });
+const SortableSceneCard: React.FC<SortableSceneCardProps> = ({ scene, index, project, ...props }) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: scene.id });
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
     zIndex: isDragging ? 10 : 'auto',
-    opacity: isDragging ? 0.5 : 1,
   };
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+    <div ref={setNodeRef} style={style} className={isDragging ? 'opacity-80' : ''}>
       <SceneCard
         scene={scene}
         sceneNumber={index + 1}
+        styleReferenceImage={project.references.styleReferenceImage}
+        characterReferenceImage={project.references.characterReferenceImage}
+        allScenes={project.scenes}
+        dragHandleProps={{ ...attributes, ...listeners }}
         {...props}
       />
     </div>
   );
 };
 
-const Storyboard: React.FC<StoryboardProps> = ({ 
-    scenes, setScenes, onGenerateImage, onReset, onExport, 
-    styleReferenceImage, characterReferenceImage,
-    onSetStyleReference, onSetCharacterReference,
-    onPasteStyleReference, onPasteCharacterReference,
-    themeColor, onThemeColorChange 
+const Storyboard: React.FC<StoryboardProps> = ({
+  project,
+  onUpdateScene,
+  onDeleteScene,
+  onAddScene,
+  onReorderScenes,
+  onGenerateImage,
+  onReset,
+  onExport,
+  onRecomputeContinuity,
+  onSetStyleReference,
+  onSetCharacterReference,
+  onPasteStyleReference,
+  onPasteCharacterReference,
+  themeColor,
+  onThemeColorChange,
 }) => {
   const [isThemeSwitcherOpen, setIsThemeSwitcherOpen] = useState(false);
-  
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isReferencePanelOpen, setIsReferencePanelOpen] = useState(false);
+  const [isToolbarCollapsed, setIsToolbarCollapsed] = useState(false);
+  const { scenes } = project;
+  const [shouldScrollToNewest, setShouldScrollToNewest] = useState(false);
+  const sceneListEndRef = useRef<HTMLDivElement>(null);
+  const previousSceneCountRef = useRef(scenes.length);
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -187,171 +230,253 @@ const Storyboard: React.FC<StoryboardProps> = ({
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-      setScenes((items) => {
-        const oldIndex = items.findIndex((item) => item.id === active.id);
-        const newIndex = items.findIndex((item) => item.id === over.id);
-        return arrayMove(items, oldIndex, newIndex);
-      });
+    if (!over || active.id === over.id) {
+      return;
     }
-  };
-  
-  const handleUpdateScene = (id: string, field: keyof Scene, value: string) => {
-    setScenes(prevScenes =>
-      prevScenes.map(s => (s.id === id ? { ...s, [field]: value } : s))
-    );
+
+    const oldIndex = scenes.findIndex((item) => item.id === active.id);
+    const newIndex = scenes.findIndex((item) => item.id === over.id);
+    onReorderScenes(arrayMove(scenes, oldIndex, newIndex));
   };
 
-  const handleDeleteScene = (id: string) => {
-    setScenes(prevScenes => prevScenes.filter(s => s.id !== id));
-  };
+  const staleCount = scenes.filter((scene) => scene.continuityStatus === 'stale').length;
+  const warningCount = scenes.filter((scene) => scene.continuityStatus === 'warn').length;
+  const scenesNeedingReview = staleCount + warningCount;
 
-  const handleAddScene = () => {
-    const newScene: Scene = {
-      id: self.crypto.randomUUID(),
-      part: 'New Scene',
-      timecode: '0:00 - 0:00',
-      description: 'A new scene description.',
-      cameraMovement: '',
-      assets: '',
-      characterExpression: '',
-      setting: '',
-      lighting: '',
-      lyrics: 'New lyrics.',
-      imageUrl: undefined,
-      isGeneratingImage: false,
-    };
-    setScenes(prevScenes => [...prevScenes, newScene]);
+  useEffect(() => {
+    if (shouldScrollToNewest && scenes.length > previousSceneCountRef.current) {
+      window.requestAnimationFrame(() => {
+        sceneListEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      setShouldScrollToNewest(false);
+    }
+
+    previousSceneCountRef.current = scenes.length;
+  }, [scenes.length, shouldScrollToNewest]);
+
+  const handleAddSceneAndScroll = () => {
+    setShouldScrollToNewest(true);
+    onAddScene();
   };
 
   return (
-    <div className="min-h-screen p-4 sm:p-6 lg:p-8">
-      <header className="flex flex-wrap justify-between items-center mb-8 gap-4">
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-light)]">Your Storyboard</h1>
-        <div className="flex items-center space-x-2 sm:space-x-4">
-          <button
-            onClick={handleAddScene}
-            className="px-4 py-2 rounded-full shadow-soft-out text-sm font-medium btn-primary"
-          >
-            + Add Scene
-          </button>
-          <button
-            onClick={onExport}
-            className="px-4 py-2 rounded-full shadow-soft-out text-sm font-medium btn-primary"
-          >
-            Export Project
-          </button>
-          <div className="relative">
+    <section className="space-y-8">
+      <div data-testid="storyboard-action-rail" className="pointer-events-none fixed right-4 top-[180px] z-40 2xl:right-8">
+        <div className="pointer-events-auto">
+          <div className="lab-panel overflow-hidden bg-white/96 shadow-[0_14px_34px_rgba(15,23,42,0.12)] backdrop-blur transition-all duration-300">
+            <div className="flex flex-col items-center gap-2 p-2">
+              <div className={`flex w-full ${isToolbarCollapsed ? 'justify-center' : 'justify-start'}`}>
                 <button
-                    onClick={() => setIsThemeSwitcherOpen(prev => !prev)}
-                    className="p-2.5 rounded-full shadow-soft-out text-sm font-medium btn-primary"
-                    aria-label="Change theme color"
+                  type="button"
+                  onClick={() => setIsToolbarCollapsed((prev) => !prev)}
+                  className="flex h-11 w-11 items-center justify-center border border-[var(--border)] bg-[var(--surface-alt)] text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-white"
+                  aria-label={isToolbarCollapsed ? 'Expand toolbar' : 'Collapse toolbar'}
+                  title={isToolbarCollapsed ? 'Expand toolbar' : 'Collapse toolbar'}
                 >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                        <path d="M17.293 3.293A1 1 0 0118 4v12a1 1 0 01-1.707.707L13 13.414V17a1 1 0 01-2 0v-5a1 1 0 011-1 1 1 0 100-2h-3a1 1 0 00-1 1v5a1 1 0 11-2 0v-3.586L3.293 16.707A1 1 0 012 16V4a1 1 0 011.707-.707L8 8.586 11.707 4.88A1 1 0 0113 4h4.293z" />
-                    </svg>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`h-5 w-5 transition-transform duration-300 ${isToolbarCollapsed ? '-rotate-90' : 'rotate-90'}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
                 </button>
-                {isThemeSwitcherOpen && (
-                    <ThemeSwitcher 
-                        currentColor={themeColor}
-                        onChange={onThemeColorChange}
-                        onReset={() => onThemeColorChange('#9D94FF')}
-                        onClose={() => setIsThemeSwitcherOpen(false)}
-                    />
-                )}
-            </div>
-          <button
-            onClick={onReset}
-            className="px-4 py-2 rounded-full shadow-soft-out text-sm font-medium btn-primary bg-[var(--bg-light)] border-[var(--bg-light)] hover:bg-red-500/80"
-          >
-            Start Over
-          </button>
-        </div>
-      </header>
-      
-      {/* References Section */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-          {/* Style Reference */}
-          <div>
-            {styleReferenceImage ? (
-                <ActiveReferenceCard 
-                    image={styleReferenceImage} 
-                    title="Style Reference" 
-                    onClear={() => onSetStyleReference(styleReferenceImage)} 
-                />
-            ) : (
-                <ReferenceUploader 
-                    onPaste={onPasteStyleReference} 
-                    title="Set Style Reference"
-                    subtitle="Paste an image to control the artistic style"
-                    icon={
-                        <svg className="mx-auto h-12 w-12 text-[var(--text-dark)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
-                        </svg>
-                    }
-                />
-            )}
-          </div>
+              </div>
 
-          {/* Character Reference */}
-          <div>
-            {characterReferenceImage ? (
-                <ActiveReferenceCard 
-                    image={characterReferenceImage} 
-                    title="Character Reference" 
-                    onClear={() => onSetCharacterReference(characterReferenceImage)} 
+              <div className="flex flex-col items-center gap-2">
+                <ToolbarActionButton
+                  label="Preview Board"
+                  collapsed={isToolbarCollapsed}
+                  onClick={() => setIsPreviewOpen(true)}
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <path d="M8 10h8M8 14h5" />
+                    </svg>
+                  }
                 />
-            ) : (
-                <ReferenceUploader 
-                    onPaste={onPasteCharacterReference} 
-                    title="Set Character Reference"
-                    subtitle="Paste an image to keep the main character consistent"
+                <ToolbarActionButton
+                  label="References"
+                  collapsed={isToolbarCollapsed}
+                  onClick={() => setIsReferencePanelOpen(true)}
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M5 19V5h14v14z" />
+                      <path d="M9 9h6M9 13h6M9 17h4" />
+                    </svg>
+                  }
+                />
+                <ToolbarActionButton
+                  label="Add Scene"
+                  collapsed={isToolbarCollapsed}
+                  onClick={handleAddSceneAndScroll}
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  }
+                />
+                <ToolbarActionButton
+                  label="Export Project"
+                  collapsed={isToolbarCollapsed}
+                  onClick={onExport}
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M12 3v12" />
+                      <path d="M8 11l4 4 4-4" />
+                      <path d="M4 19h16" />
+                    </svg>
+                  }
+                />
+                <ToolbarActionButton
+                  label="Recompute"
+                  collapsed={isToolbarCollapsed}
+                  onClick={onRecomputeContinuity}
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                      <path d="M20 4v6h-6" />
+                    </svg>
+                  }
+                />
+                <div className="relative">
+                  <ToolbarActionButton
+                    label="Accent Color"
+                    collapsed={isToolbarCollapsed}
+                    onClick={() => setIsThemeSwitcherOpen((prev) => !prev)}
                     icon={
-                        <svg className="mx-auto h-12 w-12 text-[var(--text-dark)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                        </svg>
+                      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                        <path d="M12 3l4 4-7 7-4 1 1-4 7-7z" />
+                        <path d="M14 5l5 5" />
+                      </svg>
                     }
+                  />
+                  {isThemeSwitcherOpen && (
+                    <ThemeSwitcher
+                      currentColor={themeColor}
+                      onChange={onThemeColorChange}
+                      onReset={() => onThemeColorChange('#0052FF')}
+                      onClose={() => setIsThemeSwitcherOpen(false)}
+                    />
+                  )}
+                </div>
+                <ToolbarActionButton
+                  label="Start Over"
+                  collapsed={isToolbarCollapsed}
+                  onClick={onReset}
+                  danger
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  }
                 />
-            )}
+              </div>
+            </div>
           </div>
+        </div>
       </div>
 
-      {scenes.length === 0 ? (
-        <div className="text-center py-20">
-            <p className="text-[var(--text-dark)]">No scenes yet. Click "+ Add Scene" to get started!</p>
+      <div className="lab-panel px-4 py-4 sm:px-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="lab-label">Storyboard Summary</div>
+            <p className="mt-2 text-sm leading-6 text-slate-700">
+              {scenes.length} scene(s) total. {scenesNeedingReview} item(s) need review.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {staleCount > 0 && <span className="border border-red-200 bg-red-50 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-tight text-red-700">{staleCount} stale</span>}
+            {warningCount > 0 && <span className="border border-amber-200 bg-amber-50 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-tight text-amber-700">{warningCount} warnings</span>}
+            {scenesNeedingReview === 0 && <span className="border border-emerald-200 bg-emerald-50 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-tight text-emerald-700">Sequence clean</span>}
+          </div>
         </div>
-      ) : (
-        <DndContext 
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-        >
-          <SortableContext 
-            items={scenes.map(s => s.id)}
-            strategy={rectSortingStrategy}
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+      </div>
+
+      <section>
+        <div className="section-rule">
+          <div className="lab-label text-sm">Storyboard Matrix</div>
+          <span className="font-mono text-[10px] uppercase tracking-tight text-[var(--accent)]">Editable Scene Panels</span>
+        </div>
+
+        {scenes.length === 0 ? (
+          <div className="lab-panel p-10 text-center">
+            <div className="font-mono text-xs uppercase tracking-tight text-slate-400">No storyboard data loaded</div>
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-slate-600">
+              Add a scene manually or regenerate from the beat map if you want the system to repopulate the sequence.
+            </p>
+          </div>
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={scenes.map((s) => s.id)} strategy={rectSortingStrategy}>
+              <div className="grid gap-6 md:grid-cols-2 2xl:grid-cols-3">
                 {scenes.map((scene, index) => (
-                <SortableSceneCard
+                  <SortableSceneCard
                     key={scene.id}
                     scene={scene}
                     index={index}
-                    onUpdate={handleUpdateScene}
+                    project={project}
+                    onUpdate={onUpdateScene}
                     onGenerateImage={onGenerateImage}
-                    onDelete={handleDeleteScene}
-                    styleReferenceImage={styleReferenceImage}
-                    characterReferenceImage={characterReferenceImage}
+                    onDelete={onDeleteScene}
                     onSetStyleReference={onSetStyleReference}
                     onSetCharacterReference={onSetCharacterReference}
-                    allScenes={scenes}
-                />
+                  />
                 ))}
-            </div>
-          </SortableContext>
-        </DndContext>
+              </div>
+            </SortableContext>
+          </DndContext>
+        )}
+        <div ref={sceneListEndRef} />
+      </section>
+
+      {isPreviewOpen && <StoryboardPreview project={project} onClose={() => setIsPreviewOpen(false)} />}
+      {isReferencePanelOpen && (
+        <FloatingPanel
+          title="Reference Inputs"
+          eyebrow="Scene Rendering Context"
+          description="Update global style and character references without leaving the storyboard canvas."
+          onClose={() => setIsReferencePanelOpen(false)}
+          widthClassName="max-w-6xl"
+        >
+          <div className="grid gap-6 xl:grid-cols-2">
+            {project.references.styleReferenceImage ? (
+              <ActiveReferenceCard image={project.references.styleReferenceImage} title="Style Reference" onClear={() => onSetStyleReference(project.references.styleReferenceImage!)} />
+            ) : (
+              <ReferenceUploader
+                onPaste={onPasteStyleReference}
+                title="Style Reference"
+                subtitle="Paste a style frame here to guide texture, palette, lens language, and overall artistic treatment."
+                icon={
+                  <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M4 20h16M6 16l4-4 3 3 5-7" />
+                    <path d="M5 4h14v12H5z" />
+                  </svg>
+                }
+              />
+            )}
+
+            {project.references.characterReferenceImage ? (
+              <ActiveReferenceCard image={project.references.characterReferenceImage} title="Character Reference" onClear={() => onSetCharacterReference(project.references.characterReferenceImage!)} />
+            ) : (
+              <ReferenceUploader
+                onPaste={onPasteCharacterReference}
+                title="Character Reference"
+                subtitle="Paste a character frame here to preserve facial features, styling, and continuity between scenes."
+                icon={
+                  <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 20a8 8 0 0 1 16 0" />
+                  </svg>
+                }
+              />
+            )}
+          </div>
+        </FloatingPanel>
       )}
-    </div>
+    </section>
   );
 };
 

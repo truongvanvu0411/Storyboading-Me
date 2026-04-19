@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Runtime saved storyboard projects can contain large image payloads.
+data/storyboard-projects/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

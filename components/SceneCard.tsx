@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Scene } from '../types';
 import MentionTextarea from './MentionTextarea';
+import FloatingPanel from './FloatingPanel';
 
 interface SceneCardProps {
   scene: Scene;
@@ -13,204 +14,454 @@ interface SceneCardProps {
   onSetStyleReference: (imageUrl: string) => void;
   onSetCharacterReference: (imageUrl: string) => void;
   allScenes?: Scene[];
+  dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }
 
+const editableAdvancedFields: Array<keyof Scene> = [
+  'shotType',
+  'lensFeel',
+  'framing',
+  'cameraAngle',
+  'cameraMovement',
+  'lighting',
+  'setting',
+  'assets',
+  'lyrics',
+  'continuityHold',
+  'changeBeat',
+];
+
 const LoadingSkeleton: React.FC = () => (
-  <div className="w-full aspect-video bg-[var(--bg-dark)] rounded-t-lg animate-pulse flex items-center justify-center">
-    <svg className="w-10 h-10 text-[var(--text-dark)]" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 20 18">
-      <path d="M18 0H2a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2Zm-5.5 4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm4.376 10.481A1 1 0 0 1 16 15H4a1 1 0 0 1-.895-1.447l3.5-7A1 1 0 0 1 7.468 6a.965.965 0 0 1 .9.5l2.775 4.757 1.546-1.887a1 1 0 0 1 1.618.1l2.541 4a1 1 0 0 1 .028 1.011Z"/>
-    </svg>
+  <div className="flex aspect-video w-full items-center justify-center border-b border-[var(--border)] bg-[var(--surface-alt)]">
+    <div className="space-y-3 text-center">
+      <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]" />
+      <div className="font-mono text-[10px] uppercase tracking-tight text-slate-400">Rendering Frame</div>
+    </div>
   </div>
 );
 
-const EditableField: React.FC<{ label: React.ReactNode; field: keyof Scene; value: string; rows?: number; onUpdate: (field: keyof Scene, value: string) => void }> = ({ label, field, value, rows = 2, onUpdate }) => {
-    const [localValue, setLocalValue] = useState(value || '');
+const FieldBlock: React.FC<{
+  label: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ label, children }) => (
+  <div className="space-y-2">
+    <div className="lab-label">{label}</div>
+    {children}
+  </div>
+);
 
-    useEffect(() => {
-        setLocalValue(value || '');
-    }, [value]);
+const SummaryBlock: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div className="border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+    <div className="lab-label">{label}</div>
+    <div className="mt-2 text-sm leading-6 text-slate-600">{value || 'No note yet.'}</div>
+  </div>
+);
 
-    const handleBlur = () => {
-        if (localValue !== value) {
-            onUpdate(field, localValue);
-        }
-    };
+const EditableField: React.FC<{
+  field: keyof Scene;
+  value: string;
+  rows?: number;
+  onUpdate: (field: keyof Scene, value: string) => void;
+}> = ({ field, value, rows = 2, onUpdate }) => {
+  const [localValue, setLocalValue] = useState(value || '');
 
-    return (
-        <div>
-            <label className="block text-xs font-semibold text-[var(--text-dark)] mb-1">{label}</label>
-            <textarea
-                value={localValue}
-                onChange={(e) => setLocalValue(e.target.value)}
-                onBlur={handleBlur}
-                rows={rows}
-                className="w-full p-2 text-sm rounded-md resize-y input-soft shadow-soft-in"
-            />
-        </div>
-    );
+  useEffect(() => {
+    setLocalValue(value || '');
+  }, [value]);
+
+  return (
+    <textarea
+      value={localValue}
+      onChange={(e) => setLocalValue(e.target.value)}
+      onBlur={() => localValue !== value && onUpdate(field, localValue)}
+      rows={rows}
+      className="lab-textarea font-mono text-[12px]"
+    />
+  );
 };
 
-const EditableInput: React.FC<{ value: string; onChange: (value: string) => void; className: string }> = ({ value, onChange, className }) => {
-    const [localValue, setLocalValue] = useState(value || '');
+const EditableInput: React.FC<{
+  value: string;
+  onChange: (value: string) => void;
+  className?: string;
+}> = ({ value, onChange, className = '' }) => {
+  const [localValue, setLocalValue] = useState(value || '');
 
-    useEffect(() => {
-        setLocalValue(value || '');
-    }, [value]);
+  useEffect(() => {
+    setLocalValue(value || '');
+  }, [value]);
 
-    const handleBlur = () => {
-        if (localValue !== value) {
-            onChange(localValue);
-        }
-    };
-
-    return (
-        <input
-            value={localValue}
-            onChange={(e) => setLocalValue(e.target.value)}
-            onBlur={handleBlur}
-            className={className}
-        />
-    );
+  return (
+    <input
+      value={localValue}
+      onChange={(e) => setLocalValue(e.target.value)}
+      onBlur={() => localValue !== value && onChange(localValue)}
+      className={`lab-input font-mono text-[12px] ${className}`}
+    />
+  );
 };
 
-const SceneCard: React.FC<SceneCardProps> = ({ 
-    scene, sceneNumber, onUpdate, onGenerateImage, onDelete, 
-    styleReferenceImage, characterReferenceImage,
-    onSetStyleReference, onSetCharacterReference,
-    allScenes = []
+const statusClasses = {
+  ok: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  warn: 'border-amber-200 bg-amber-50 text-amber-700',
+  stale: 'border-red-200 bg-red-50 text-red-700',
+} as const;
+
+const SceneCard: React.FC<SceneCardProps> = ({
+  scene,
+  sceneNumber,
+  onUpdate,
+  onGenerateImage,
+  onDelete,
+  styleReferenceImage,
+  characterReferenceImage,
+  onSetStyleReference,
+  onSetCharacterReference,
+  allScenes = [],
+  dragHandleProps,
 }) => {
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const [draftAdvanced, setDraftAdvanced] = useState<Scene>(scene);
+
+  useEffect(() => {
+    if (isAdvancedOpen) {
+      setDraftAdvanced(scene);
+    }
+  }, [isAdvancedOpen, scene]);
+
   const handleInputChange = (field: keyof Scene, value: string) => {
     onUpdate(scene.id, field, value);
   };
 
+  const handleSaveAdvanced = () => {
+    editableAdvancedFields.forEach((field) => {
+      if (draftAdvanced[field] !== scene[field]) {
+        onUpdate(scene.id, field, draftAdvanced[field] as string);
+      }
+    });
+
+    setIsAdvancedOpen(false);
+  };
+
   const isStyleReference = scene.imageUrl && scene.imageUrl === styleReferenceImage;
   const isCharacterReference = scene.imageUrl && scene.imageUrl === characterReferenceImage;
+  const statusClass = statusClasses[scene.continuityStatus] || statusClasses.ok;
+  const softGateMessage =
+    scene.continuityStatus === 'stale' ? 'Continuity review is stale. You can still render, but the prompt may use outdated sequence logic.'
+    : scene.continuityStatus === 'warn' ? 'This scene has continuity warnings. Rendering is still available, but review the transition logic first.'
+    : null;
 
-  const cardBorderClass = isStyleReference && isCharacterReference ? 'ring-2 ring-purple-400 ring-offset-2 ring-offset-[#2A263D]' 
-    : isStyleReference ? 'ring-2 ring-yellow-400 ring-offset-2 ring-offset-[#2A263D]'
-    : isCharacterReference ? 'ring-2 ring-blue-400 ring-offset-2 ring-offset-[#2A263D]'
-    : '';
+  const inheritanceLines = scene.continuityPayload?.previousSceneId ?
+    [
+      scene.continuityPayload.sameLocation ? 'Location family carries forward.' : 'Location changes from the previous scene.',
+      scene.continuityPayload.sameLightingFamily ? 'Lighting family stays aligned.' : 'Lighting family shifts.',
+      scene.continuityPayload.sameLensFamily ? 'Lens family stays aligned.' : 'Lens family shifts.',
+      scene.continuityPayload.sameCharacterState ? 'Character state is continuous.' : 'Character state shifts.',
+    ]
+    : ['Opening scene anchor. The sequence logic starts here.'];
 
   return (
-    <div className={`bg-[var(--bg-medium)] rounded-xl shadow-soft-out flex flex-col transition-all duration-300 ${cardBorderClass}`}>
+    <article className="lab-panel overflow-hidden transition-transform duration-200 hover:-translate-y-1">
+      <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface-alt)] px-4 py-4">
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-tight text-[var(--accent)]">
+              Scene_{String(sceneNumber).padStart(2, '0')}
+            </div>
+            <span className={`border px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-tight ${statusClass}`}>
+              {scene.continuityStatus}
+            </span>
+            <span className="border border-[var(--border)] bg-white px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-tight text-slate-500">
+              Risk {scene.continuityRisk}
+            </span>
+          </div>
+          <EditableInput value={scene.part} onChange={(value) => handleInputChange('part', value)} className="border-none bg-white px-3 py-2 text-sm font-bold uppercase tracking-tight" />
+        </div>
+
+        <div className="flex items-start gap-2">
+          <EditableInput value={scene.timecode} onChange={(value) => handleInputChange('timecode', value)} className="w-28 border-none bg-white px-3 py-2 text-right text-[11px]" />
+          <button
+            type="button"
+            {...dragHandleProps}
+            className="lab-button h-[42px] w-[42px] px-0"
+            aria-label={`Reorder scene ${sceneNumber}`}
+            title="Drag to reorder"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
       <div className="relative">
         {scene.isGeneratingImage ? (
           <LoadingSkeleton />
         ) : scene.imageUrl ? (
-          <img src={scene.imageUrl} alt={scene.description} className="w-full aspect-video object-cover rounded-t-xl" />
+          <img src={scene.imageUrl} alt={scene.description} className="aspect-video w-full border-b border-[var(--border)] object-cover grayscale transition-all duration-300 hover:grayscale-0" />
         ) : (
-          <div className="w-full aspect-video bg-[var(--bg-dark)]/50 rounded-t-xl flex items-center justify-center">
-            <p className="text-[var(--text-dark)] text-sm">No image generated</p>
+          <div className="flex aspect-video w-full items-center justify-center border-b border-[var(--border)] bg-[var(--surface-alt)]">
+            <div className="text-center">
+              <div className="font-mono text-[10px] uppercase tracking-tight text-slate-400">No Frame Rendered</div>
+              <p className="mt-2 text-sm text-slate-500">Generate an image to populate this scene panel.</p>
+            </div>
           </div>
         )}
-        <div className="absolute top-2 left-2 bg-black bg-opacity-60 text-white text-xs font-bold px-2 py-1 rounded-full">
-          SCENE {sceneNumber}
+
+        <div className="absolute left-3 top-3 flex flex-wrap gap-2">
+          {isStyleReference && (
+            <span className="border border-amber-300 bg-amber-100 px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-tight text-amber-700">
+              Style Ref
+            </span>
+          )}
+          {isCharacterReference && (
+            <span className="border border-sky-300 bg-sky-100 px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-tight text-sky-700">
+              Character Ref
+            </span>
+          )}
         </div>
       </div>
-      <div className="p-4 space-y-3 flex-grow flex flex-col">
-        <div className="flex justify-between items-start gap-2">
-            <EditableInput 
-                value={scene.part}
-                onChange={(val) => handleInputChange('part', val)}
-                className="bg-transparent text-lg font-bold text-white w-2/3 p-1 focus:ring-0 rounded-md focus:bg-[var(--bg-light)]"
-            />
-            <EditableInput 
-                value={scene.timecode}
-                onChange={(val) => handleInputChange('timecode', val)}
-                className="bg-transparent text-sm text-[var(--text-dark)] w-1/3 text-right p-1 focus:ring-0 rounded-md focus:bg-[var(--bg-light)]"
-            />
+
+      <div className="space-y-5 p-4">
+        {(scene.continuityWarnings.length > 0 || scene.continuityStatus === 'stale') && (
+          <div className={`border px-3 py-3 text-sm ${statusClass}`}>
+            <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-tight">Continuity Notes</div>
+            <ul className="space-y-1">
+              {scene.continuityWarnings.map((warning, index) => (
+                <li key={`${scene.id}-warning-${index}`}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <FieldBlock label="Narrative Purpose">
+            <EditableField field="narrativePurpose" value={scene.narrativePurpose} rows={2} onUpdate={handleInputChange} />
+          </FieldBlock>
+          <FieldBlock label="Scene Goal">
+            <EditableField field="sceneGoal" value={scene.sceneGoal} rows={2} onUpdate={handleInputChange} />
+          </FieldBlock>
         </div>
 
-        <div>
-            <label className="block text-xs font-semibold text-[var(--text-dark)] mb-1">
-                <span className="flex justify-between items-center">
-                    Description
-                    <span className="text-[10px] font-normal opacity-60" title="Type '@' to reference another scene">
-                        (Type '@' to link scenes)
-                    </span>
-                </span>
-            </label>
-            <MentionTextarea 
-                value={scene.description} 
-                onChange={(val) => handleInputChange('description', val)} 
-                scenes={allScenes}
+        <div className="grid gap-4 md:grid-cols-2">
+          <FieldBlock label="Emotion">
+            <EditableField field="emotion" value={scene.emotion} rows={2} onUpdate={handleInputChange} />
+          </FieldBlock>
+          <FieldBlock label="Character Expression">
+            <EditableField field="characterExpression" value={scene.characterExpression} rows={2} onUpdate={handleInputChange} />
+          </FieldBlock>
+        </div>
+
+        <FieldBlock label="Description // Narrative Beat">
+          <MentionTextarea
+            value={scene.description}
+            onChange={(value) => handleInputChange('description', value)}
+            scenes={allScenes}
+            rows={4}
+          />
+          <p className="text-xs leading-5 text-slate-400">
+            Manual continuity override remains available via <span className="font-mono">@Scene N</span> inside the description.
+          </p>
+        </FieldBlock>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <FieldBlock label="Transition In">
+            <EditableField field="transitionIn" value={scene.transitionIn} rows={2} onUpdate={handleInputChange} />
+          </FieldBlock>
+          <FieldBlock label="Transition Out">
+            <EditableField field="transitionOut" value={scene.transitionOut} rows={2} onUpdate={handleInputChange} />
+          </FieldBlock>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <SummaryBlock label="Continuity Hold" value={scene.continuityHold} />
+          <SummaryBlock label="Change Beat" value={scene.changeBeat} />
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+            <div className="lab-label">Inherited From Previous Scene</div>
+            <ul className="mt-2 space-y-1 text-sm text-slate-600">
+              {inheritanceLines.map((line, index) => (
+                <li key={`${scene.id}-inheritance-${index}`}>{line}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+            <div className="lab-label">Continuity Payload</div>
+            <div className="mt-2 text-sm text-slate-600">
+              <div><span className="font-semibold text-[var(--text)]">Must retain:</span> {scene.mustRetain.join(', ') || 'No explicit locks yet.'}</div>
+              <div className="mt-2"><span className="font-semibold text-[var(--text)]">May change:</span> {scene.mayChange.join(', ') || 'No explicit variation notes yet.'}</div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" onClick={() => setIsAdvancedOpen(true)} className="lab-button w-full">
+          Advanced Directorial Details
+        </button>
+
+        {softGateMessage && (
+          <div className={`border px-3 py-3 text-sm ${statusClass}`}>
+            <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-tight">Soft Gate</div>
+            <p>{softGateMessage}</p>
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-px border-t border-[var(--border)] bg-[var(--border)] sm:grid-cols-4">
+        <button type="button" onClick={() => onGenerateImage(scene.id)} disabled={scene.isGeneratingImage} className="lab-button lab-button-primary min-h-[52px] w-full border-0">
+          {scene.imageUrl ? 'Regenerate' : 'Generate'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => scene.imageUrl && onSetStyleReference(scene.imageUrl)}
+          disabled={!scene.imageUrl}
+          className={`lab-button min-h-[52px] w-full border-0 ${isStyleReference ? 'bg-amber-100 text-amber-700 hover:bg-amber-100' : ''}`}
+        >
+          Style Ref
+        </button>
+
+        <button
+          type="button"
+          onClick={() => scene.imageUrl && onSetCharacterReference(scene.imageUrl)}
+          disabled={!scene.imageUrl}
+          className={`lab-button min-h-[52px] w-full border-0 ${isCharacterReference ? 'bg-sky-100 text-sky-700 hover:bg-sky-100' : ''}`}
+        >
+          Character Ref
+        </button>
+
+        <button type="button" onClick={() => onDelete(scene.id)} className="lab-button min-h-[52px] w-full border-0 text-red-600 hover:bg-red-50">
+          Delete
+        </button>
+      </div>
+
+      {isAdvancedOpen && (
+        <FloatingPanel
+          title={`Scene ${sceneNumber} Advanced Directorial Details`}
+          eyebrow={`Scene_${String(sceneNumber).padStart(2, '0')}`}
+          description="Use this panel for shot grammar, environment control, and detailed continuity instructions without expanding the main storyboard grid."
+          onClose={() => setIsAdvancedOpen(false)}
+          footer={
+            <div className="flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={() => setIsAdvancedOpen(false)} className="lab-button">
+                Cancel
+              </button>
+              <button type="button" onClick={handleSaveAdvanced} className="lab-button lab-button-primary">
+                Save Details
+              </button>
+            </div>
+          }
+          widthClassName="max-w-5xl"
+        >
+          <div className="grid gap-4 md:grid-cols-2">
+            <FieldBlock label="Shot Type">
+              <textarea
+                value={draftAdvanced.shotType}
+                rows={2}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, shotType: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+            <FieldBlock label="Lens Feel">
+              <textarea
+                value={draftAdvanced.lensFeel}
+                rows={2}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, lensFeel: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+          </div>
+
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <FieldBlock label="Framing">
+              <textarea
+                value={draftAdvanced.framing}
+                rows={2}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, framing: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+            <FieldBlock label="Camera Angle">
+              <textarea
+                value={draftAdvanced.cameraAngle}
+                rows={2}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, cameraAngle: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+          </div>
+
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <FieldBlock label="Camera Movement">
+              <textarea
+                value={draftAdvanced.cameraMovement}
                 rows={3}
-            />
-        </div>
-        
-        <div className="grid grid-cols-2 gap-2">
-            <EditableField label="Camera Movement" field="cameraMovement" value={scene.cameraMovement} rows={2} onUpdate={handleInputChange} />
-            <EditableField label="Character Expression" field="characterExpression" value={scene.characterExpression} rows={2} onUpdate={handleInputChange} />
-        </div>
-        
-        <EditableField label="Assets / Props" field="assets" value={scene.assets} rows={2} onUpdate={handleInputChange} />
-        
-        <div className="grid grid-cols-2 gap-2">
-            <EditableField label="Setting / Context" field="setting" value={scene.setting} rows={2} onUpdate={handleInputChange} />
-            <EditableField label="Lighting" field="lighting" value={scene.lighting} rows={2} onUpdate={handleInputChange} />
-        </div>
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, cameraMovement: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+            <FieldBlock label="Lighting">
+              <textarea
+                value={draftAdvanced.lighting}
+                rows={3}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, lighting: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+          </div>
 
-        <EditableField label="Lyrics" field="lyrics" value={scene.lyrics} rows={2} onUpdate={handleInputChange} />
-        
-        <div className="mt-auto pt-3 flex items-center gap-2">
-           <button
-                onClick={() => onGenerateImage(scene.id)}
-                disabled={scene.isGeneratingImage}
-                className="flex-grow flex items-center justify-center px-3 py-2 text-sm font-medium rounded-full shadow-soft-out btn-primary"
-            >
-                {scene.isGeneratingImage ? (
-                  <svg className="animate-spin h-5 w-5 mr-2" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z" clipRule="evenodd" />
-                  </svg>
-                )}
-                {scene.imageUrl ? 'Regenerate' : 'Generate'}
-            </button>
-            
-            {scene.imageUrl && (
-              <div className="flex gap-2">
-                 {/* Style Ref Button */}
-                 <button
-                    onClick={() => onSetStyleReference(scene.imageUrl!)}
-                    className={`p-2 rounded-full shadow-soft-out transition-all duration-200 ${isStyleReference ? 'bg-yellow-400 text-black' : 'text-[var(--text-dark)] bg-[var(--bg-medium)] hover:text-white hover:bg-[var(--bg-light)]'}`}
-                    aria-label={isStyleReference ? "Unset as style reference" : "Set as style reference"}
-                    title={isStyleReference ? "Unset as style reference" : "Set as style reference"}
-                >
-                   <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                      <path fillRule="evenodd" d="M4 2a2 2 0 00-2 2v11a3 3 0 106 0V4a2 2 0 00-2-2H4zm1 14a1 1 0 100-2 1 1 0 000 2zm5-1.757l4.9-4.9a2 2 0 000-2.828L13.485 5.1a2 2 0 00-2.828 0L10 5.757v8.486zM16 18H9.071l6-6H16a2 2 0 012 2v2a2 2 0 01-2 2z" clipRule="evenodd" />
-                    </svg>
-                 </button>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <FieldBlock label="Setting / Environment">
+              <textarea
+                value={draftAdvanced.setting}
+                rows={3}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, setting: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+            <FieldBlock label="Assets / Props">
+              <textarea
+                value={draftAdvanced.assets}
+                rows={3}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, assets: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+          </div>
 
-                 {/* Character Ref Button */}
-                 <button
-                    onClick={() => onSetCharacterReference(scene.imageUrl!)}
-                    className={`p-2 rounded-full shadow-soft-out transition-all duration-200 ${isCharacterReference ? 'bg-blue-400 text-black' : 'text-[var(--text-dark)] bg-[var(--bg-medium)] hover:text-white hover:bg-[var(--bg-light)]'}`}
-                    aria-label={isCharacterReference ? "Unset as character reference" : "Set as character reference"}
-                    title={isCharacterReference ? "Unset as character reference" : "Set as character reference"}
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                        <path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd" />
-                    </svg>
-                 </button>
-              </div>
-            )}
-            
-            <button
-                onClick={() => onDelete(scene.id)}
-                className="p-2 text-[var(--text-dark)] bg-[var(--bg-medium)] hover:text-red-400 hover:bg-[var(--bg-light)] rounded-full shadow-soft-out transition-colors"
-                aria-label="Delete scene"
-            >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm4 0a1 1 0 012 0v6a1 1 0 11-2 0V8z" clipRule="evenodd" />
-                </svg>
-            </button>
-        </div>
-      </div>
-    </div>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <FieldBlock label="Continuity Hold">
+              <textarea
+                value={draftAdvanced.continuityHold}
+                rows={4}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, continuityHold: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+            <FieldBlock label="Change Beat">
+              <textarea
+                value={draftAdvanced.changeBeat}
+                rows={4}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, changeBeat: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+          </div>
+
+          <div className="mt-4">
+            <FieldBlock label="Lyrics / Timing Anchor">
+              <textarea
+                value={draftAdvanced.lyrics}
+                rows={3}
+                onChange={(e) => setDraftAdvanced((prev) => ({ ...prev, lyrics: e.target.value }))}
+                className="lab-textarea font-mono text-[12px]"
+              />
+            </FieldBlock>
+          </div>
+        </FloatingPanel>
+      )}
+    </article>
   );
 };
 

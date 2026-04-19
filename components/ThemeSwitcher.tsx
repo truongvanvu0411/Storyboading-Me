@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface ThemeSwitcherProps {
   currentColor: string;
@@ -6,6 +6,8 @@ interface ThemeSwitcherProps {
   onReset: () => void;
   onClose: () => void;
 }
+
+const presetColors = ['#0052FF', '#0F766E', '#B45309', '#B91C1C', '#6D28D9'];
 
 const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({ currentColor, onChange, onReset, onClose }) => {
   const [localColor, setLocalColor] = useState(currentColor);
@@ -21,68 +23,87 @@ const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({ currentColor, onChange, o
         onClose();
       }
     };
+
     document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [onClose]);
 
-  const handleColorInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newColor = e.target.value;
-    setLocalColor(newColor);
-    onChange(newColor); // Live update from color picker
-  };
-  
-  const handleTextInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setLocalColor(e.target.value);
-  };
-  
   const handleTextInputBlur = () => {
-    // Validate and apply color from text input on blur
     if (/^#[0-9a-f]{6}$/i.test(localColor)) {
-        onChange(localColor);
-    } else {
-        // Revert to last valid color if input is invalid
-        setLocalColor(currentColor);
+      onChange(localColor);
+      return;
     }
-  }
+
+    setLocalColor(currentColor);
+  };
 
   return (
-    <div
-      ref={popoverRef}
-      className="absolute top-14 right-0 z-20 w-64 bg-[var(--bg-medium)] rounded-lg shadow-soft-out p-4 border border-[var(--bg-light)]"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <p className="text-sm font-semibold text-[var(--text-light)] mb-2">Theme Color</p>
-      <div className="flex items-center space-x-2">
-        <div className="relative w-10 h-10">
+    <div ref={popoverRef} className="absolute right-0 top-full z-20 mt-3 w-72 border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg">
+      <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-2">
+        <div className="lab-label">Accent Control</div>
+        <button type="button" onClick={onClose} className="font-mono text-[10px] uppercase tracking-tight text-slate-400">
+          Close
+        </button>
+      </div>
+
+      <div className="space-y-4">
+        <div className="overflow-hidden border border-[var(--border)] bg-[var(--surface-alt)]">
+          <div className="h-16" style={{ background: `linear-gradient(135deg, ${localColor}, rgba(255,255,255,0.55))` }} />
+          <div className="px-3 py-3">
+            <div className="font-mono text-[9px] font-bold uppercase tracking-tight text-slate-400">Live Preview</div>
+            <div className="mt-1 text-sm text-slate-600">The shell and workflow highlights update immediately as you tweak the accent.</div>
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-tight text-slate-400">Preset Palette</div>
+          <div className="flex gap-2">
+            {presetColors.map((color) => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => {
+                  setLocalColor(color);
+                  onChange(color);
+                }}
+                className={`h-9 w-9 border ${currentColor.toLowerCase() === color.toLowerCase() ? 'border-[var(--text)]' : 'border-[var(--border)]'}`}
+                style={{ backgroundColor: color }}
+                aria-label={`Use accent color ${color}`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-[48px,1fr] gap-3">
+          <div className="relative h-12 w-12 border border-[var(--border)]">
+            <input
+              type="color"
+              value={localColor}
+              onChange={(e) => {
+                const nextColor = e.target.value;
+                setLocalColor(nextColor);
+                onChange(nextColor);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Color picker"
+            />
+            <div className="h-full w-full" style={{ backgroundColor: localColor }} />
+          </div>
+
           <input
-            type="color"
+            type="text"
             value={localColor}
-            onChange={handleColorInputChange}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            aria-label="Color picker"
-          />
-          <div
-            className="w-full h-full rounded-md border-2 border-[var(--bg-light)]"
-            style={{ backgroundColor: localColor }}
+            onChange={(e) => setLocalColor(e.target.value)}
+            onBlur={handleTextInputBlur}
+            className="lab-input font-mono text-xs uppercase"
+            aria-label="Hex color code"
           />
         </div>
-        <input
-          type="text"
-          value={localColor}
-          onChange={handleTextInputChange}
-          onBlur={handleTextInputBlur}
-          className="w-full p-2 rounded-md input-soft shadow-soft-in uppercase font-mono text-sm"
-          aria-label="Hex color code"
-        />
+
+        <button type="button" onClick={onReset} className="lab-button w-full">
+          Reset to Blueprint
+        </button>
       </div>
-      <button
-        onClick={onReset}
-        className="w-full mt-4 py-2 px-3 rounded-full shadow-soft-out text-xs font-medium btn-primary"
-      >
-        Reset to Default
-      </button>
     </div>
   );
 };
