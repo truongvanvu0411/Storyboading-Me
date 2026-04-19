@@ -1,0 +1,5 @@
+{
+  "name": "MV Storyboard AI",
+  "description": "An AI-powered application to help create storyboards for music videos. Input your lyrics and concept, and let AI generate scene ideas and inspirational visuals.",
+  "requestFramePermissions": []
+}
